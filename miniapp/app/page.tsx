@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
-type SourceKey = "rsed" | "esku" | "kb" | "files";
+type SourceKey = "rsed" | "esku" | "kb";
 type View = "search" | "history" | "help";
 
 type DocumentItem = {
@@ -59,7 +59,6 @@ const SOURCE_LABELS: Record<SourceKey, string> = {
   rsed: "Инструкции РСЭД",
   esku: "ГИС ЕСКУ",
   kb: "База знаний ЯНАО",
-  files: "Документы ЯНАО",
 };
 
 const STOP_WORDS = new Set([

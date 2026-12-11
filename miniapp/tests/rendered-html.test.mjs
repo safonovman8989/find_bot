@@ -32,11 +32,8 @@ test("ships a populated public index and MAX Bridge integration", async () => {
     readFile(new URL("../app/layout.tsx", import.meta.url), "utf8"),
   ]);
   const index = JSON.parse(indexText);
-  assert.ok(index.documents.length >= 1000);
-  assert.ok(index.documents.some((item) => item.source === "rsed"));
-  assert.ok(index.documents.some((item) => item.source === "esku"));
-  assert.ok(index.documents.some((item) => item.source === "kb"));
-  assert.ok(index.documents.some((item) => item.source === "files"));
+  assert.deepEqual([...new Set(index.documents.map((item) => item.source))].sort(), ["esku", "kb", "rsed"]);
+  assert.ok(index.documents.every((item) => !item.url.startsWith("https://files.yanao.ru/s/")));
   assert.ok(index.documents.every((item) => typeof item.bloom === "string"));
   assert.ok(index.documents.every((item) => !("content" in item)));
   assert.match(page, /WebApp/);
@@ -55,6 +52,7 @@ test("builds a portable GitHub Pages artifact", async () => {
   assert.match(html, /href="\.\/assets\//);
   assert.match(html, /https:\/\/st\.max\.ru\/js\/max-web-app\.js/);
   const index = JSON.parse(indexText);
-  assert.ok(index.documents.length >= 1000);
+  assert.deepEqual([...new Set(index.documents.map((item) => item.source))].sort(), ["esku", "kb", "rsed"]);
+  assert.ok(index.documents.every((item) => !item.url.startsWith("https://files.yanao.ru/s/")));
   assert.ok(index.documents.every((item) => !("content" in item)));
 });

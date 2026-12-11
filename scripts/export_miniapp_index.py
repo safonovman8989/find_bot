@@ -70,7 +70,8 @@ def main() -> None:
     connection = sqlite3.connect(DATABASE)
     connection.row_factory = sqlite3.Row
     rows = connection.execute(
-        "SELECT source, title, url, content FROM pages ORDER BY source, title"
+        "SELECT source, title, url, content FROM pages WHERE source != ? ORDER BY source, title",
+        ("files",),
     ).fetchall()
     connection.close()
 

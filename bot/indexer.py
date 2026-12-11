@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
+import os
 import re
 import subprocess
 import tempfile
@@ -26,9 +27,8 @@ SOURCES = {
     "kb": "https://kb.yanao.ru/books",
 }
 
-FILES_SHARE = "https://files.yanao.ru/s/REDACTED_FILES_SHARE"
+FILES_SHARE_BASE = "https://files.yanao.ru/s/"
 FILES_DAV = "https://files.yanao.ru/public.php/webdav/"
-FILES_TOKEN = "REDACTED_FILES_SHARE"
 DOCUMENT_EXTENSIONS = {".pdf", ".doc", ".docx", ".pptx", ".xlsx", ".odt", ".rtf", ".txt", ".md"}
 MAX_DOCUMENT_SIZE = 30 * 1024 * 1024
 
@@ -78,11 +78,12 @@ async def _fetch_pages(client: httpx.AsyncClient, urls: set[str]) -> list[dict[s
     return [page for page in await asyncio.gather(*(one(url) for url in sorted(urls))) if page]
 
 
-def _download_url(path: str) -> str:
+def _download_url(path: str, files_token: str) -> str:
     parent = str(PurePosixPath(path).parent)
     if parent == ".":
         parent = "/"
-    return f"{FILES_SHARE}/download?path={quote(parent, safe='/')}&files={quote(PurePosixPath(path).name)}"
+    share_url = FILES_SHARE_BASE + quote(files_token, safe="")
+    return f"{share_url}/download?path={quote(parent, safe='/')}&files={quote(PurePosixPath(path).name)}"
 
 
 def _xml_text(data: bytes, patterns: tuple[str, ...]) -> str:
@@ -121,9 +122,9 @@ def _extract_document(data: bytes, suffix: str) -> str:
     return text
 
 
-async def _files_metadata(client: httpx.AsyncClient) -> list[dict]:
+async def _files_metadata(client: httpx.AsyncClient, files_token: str) -> list[dict]:
     response = await client.request(
-        "PROPFIND", FILES_DAV, headers={"Depth": "infinity"}, auth=(FILES_TOKEN, "")
+        "PROPFIND", FILES_DAV, headers={"Depth": "infinity"}, auth=(files_token, "")
     )
     response.raise_for_status()
     root = ET.fromstring(response.content)
@@ -144,20 +145,22 @@ async def _files_metadata(client: httpx.AsyncClient) -> list[dict]:
     return files
 
 
-async def _index_files(client: httpx.AsyncClient, storage: Storage) -> list[dict[str, str]]:
-    metadata = await _files_metadata(client)
+async def _index_files(
+    client: httpx.AsyncClient, storage: Storage, files_token: str
+) -> list[dict[str, str]]:
+    metadata = await _files_metadata(client, files_token)
     cached = storage.cached_pages("files")
     semaphore = asyncio.Semaphore(5)
 
     async def one(meta: dict) -> dict[str, str]:
-        public_url = _download_url(meta["path"])
+        public_url = _download_url(meta["path"], files_token)
         previous = cached.get(public_url)
         if previous and previous["fingerprint"] == meta["fingerprint"]:
             return dict(previous)
         async with semaphore:
             dav_url = FILES_DAV + quote(meta["path"], safe="/")
             try:
-                response = await client.get(dav_url, auth=(FILES_TOKEN, ""))
+                response = await client.get(dav_url, auth=(files_token, ""))
                 response.raise_for_status()
                 content = await asyncio.to_thread(_extract_document, response.content, meta["suffix"])
             except Exception as exc:
@@ -176,6 +179,9 @@ async def _index_files(client: httpx.AsyncClient, storage: Storage) -> list[dict
 
 
 async def rebuild(storage: Storage) -> dict[str, int]:
+    files_token = os.getenv("FILES_TOKEN", "").strip()
+    if not files_token:
+        raise RuntimeError("Не задана переменная FILES_TOKEN")
     headers = {"User-Agent": "YANAO-MAX-Search-Bot/1.0"}
     async with httpx.AsyncClient(headers=headers, follow_redirects=True, timeout=30) as client:
         shelf_html = await _get(client, SOURCES["rsed"])
@@ -200,7 +206,7 @@ async def rebuild(storage: Storage) -> dict[str, int]:
             _fetch_pages(client, rsed_page_urls),
             _fetch_pages(client, esku_page_urls),
             _fetch_pages(client, kb_page_urls),
-            _index_files(client, storage),
+            _index_files(client, storage, files_token),
         )
     if not rsed_pages or not esku_pages or not kb_pages or not file_pages:
         raise RuntimeError("Индекс не обновлён: один из источников вернул 0 страниц")
